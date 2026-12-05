@@ -820,6 +820,8 @@ async function handler(req, res) {
   try {
     const url = new URL(req.url || "/", "http://localhost");
     let path = url.pathname.replace(/\/+$/, "") || "/";
+    const rewritten = url.searchParams.get("__p");
+    if (rewritten) path = rewritten.replace(/\/+$/, "") || "/";
     if (path === "/api" || path === "/api/index" || path === "/api/index.js") {
       return send(res, 200, { ok: true, service: "laras-prod" });
     }
