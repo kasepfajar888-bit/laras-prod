@@ -140,11 +140,19 @@ function checkOtp(state, type, email, code) {
 
 /* ---------------- admin guard ---------------- */
 
-function isAdmin(req) {
+function givenPin(req) {
+  return (req.headers && (req.headers["x-admin-pin"] || req.headers["X-Admin-Pin"])) || "";
+}
+
+/* The effective admin PIN: a custom PIN set by the owner (stored hashed in
+ * settings_admin) wins; otherwise the ADMIN_PIN env var is the fallback. */
+async function adminPinOk(state, given) {
+  given = String(given || "");
+  if (state.adminCfg && state.adminCfg.pinHash)
+    return auth.verifyPassword(given, state.adminCfg.pinHash);
   const pin = process.env.ADMIN_PIN;
   if (!pin) return false;
-  const given = (req.headers && (req.headers["x-admin-pin"] || req.headers["X-Admin-Pin"])) || "";
-  const a = Buffer.from(String(given));
+  const a = Buffer.from(given);
   const b = Buffer.from(String(pin));
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
@@ -655,11 +663,12 @@ async function epOrdersRate(req, res, body) {
 
 /* Throws { httpError } on config/auth failure; otherwise runs fn in a tx. */
 async function adminTx(req, fn) {
-  if (!process.env.ADMIN_PIN)
-    throw { httpError: [500, "ADMIN_PIN belum dikonfigurasi di server."] };
-  if (!isAdmin(req)) throw { httpError: [401, "PIN salah. Coba lagi."] };
   return db.tx(async (s) => {
     const state = await store.ensureSeeded(s);
+    if (!process.env.ADMIN_PIN && !(state.adminCfg && state.adminCfg.pinHash))
+      throw { httpError: [500, "PIN admin belum dikonfigurasi di server."] };
+    if (!(await adminPinOk(state, givenPin(req))))
+      throw { httpError: [401, "PIN salah. Coba lagi."] };
     return fn(state, s);
   });
 }
@@ -683,6 +692,8 @@ async function epAdminState(req, res) {
         buyers: buyers,
         shipCfg: state.shipCfg,
         payCfg: state.payCfg,
+        adminEmail: state.adminCfg ? state.adminCfg.email : "",
+        pinCustom: !!(state.adminCfg && state.adminCfg.pinHash),
       };
     });
     return send(res, 200, Object.assign({ ok: true }, out));
@@ -788,6 +799,87 @@ async function epAdminResetBuyer(req, res, body) {
 
 /* ---------------- router ---------------- */
 
+/* Owner changes the admin PIN and/or the recovery email. Changing the PIN
+ * requires re-typing the current PIN in the body (on top of the header). */
+async function epAdminChangePin(req, res, body) {
+  const newPin = String(body.newPin || "");
+  const email = String(body.email || "").trim().toLowerCase();
+  if (newPin && newPin.length < 6)
+    return fail(res, 400, "PIN baru minimal 6 karakter.");
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    return fail(res, 400, "Format email pemilik tidak valid.");
+  if (!newPin && !email)
+    return fail(res, 400, "Tidak ada perubahan yang disimpan.");
+  try {
+    const out = await adminTx(req, async (state, s) => {
+      if (newPin) {
+        if (!(await adminPinOk(state, String(body.currentPin || ""))))
+          throw { httpError: [400, "PIN saat ini salah."] };
+        state.adminCfg.pinHash = await auth.hashPassword(newPin);
+      }
+      if (email) state.adminCfg.email = email;
+      await s.set(store.KEYS.admin, state.adminCfg);
+      return {
+        adminEmail: state.adminCfg.email,
+        pinCustom: !!state.adminCfg.pinHash,
+      };
+    });
+    return send(res, 200, Object.assign({ ok: true }, out));
+  } catch (e) {
+    return adminCatch(res, e);
+  }
+}
+
+/* Forgot-PIN for the owner: OTP to the owner email on file, then set a new
+ * PIN. The new PIN is stored hashed and replaces the env fallback. */
+async function epAdminForgotStart(req, res, body) {
+  const email = String(body.email || "").trim().toLowerCase();
+  try {
+    await db.tx(async (s) => {
+      const state = await store.ensureSeeded(s);
+      if (!state.adminCfg || state.adminCfg.email !== email)
+        throw { httpError: [404, "Email itu bukan email pemilik toko."] };
+      await issueOtp(state, s, "admin_reset", email, {});
+    });
+  } catch (e) {
+    if (e && e.httpError) return fail(res, e.httpError[0], e.httpError[1]);
+    return fail(res, 502, "Gagal mengirim kode, coba lagi");
+  }
+  return send(res, 200, { ok: true });
+}
+
+async function epAdminForgotVerify(req, res, body) {
+  const email = String(body.email || "").trim().toLowerCase();
+  const code = String(body.code || "").trim();
+  const newPin = String(body.newPin || "");
+  if (newPin.length < 6) return fail(res, 400, "PIN baru minimal 6 karakter.");
+  const newHash = await auth.hashPassword(newPin);
+  try {
+    await db.tx(async (s) => {
+      const state = await store.ensureSeeded(s);
+      if (!state.adminCfg || state.adminCfg.email !== email)
+        throw { httpError: [404, "Email itu bukan email pemilik toko."] };
+      const chk = checkOtp(state, "admin_reset", email, code);
+      if (chk.error) {
+        if (chk.saveAttempts) await s.set(store.KEYS.otpCodes, state.otpCodes);
+        if (chk.burn) {
+          state.otpCodes = state.otpCodes.filter((o) => o !== chk.burn);
+          await s.set(store.KEYS.otpCodes, state.otpCodes);
+        }
+        throw { httpError: [400, chk.error] };
+      }
+      state.adminCfg.pinHash = newHash;
+      state.otpCodes = state.otpCodes.filter((o) => o !== chk.otp);
+      await s.set(store.KEYS.admin, state.adminCfg);
+      await s.set(store.KEYS.otpCodes, state.otpCodes);
+    });
+  } catch (e) {
+    if (e && e.httpError) return fail(res, e.httpError[0], e.httpError[1]);
+    throw e;
+  }
+  return send(res, 200, { ok: true });
+}
+
 const ROUTES = {
   "GET /api/bootstrap": epBootstrap,
   "POST /api/bootstrap": epBootstrap,
@@ -814,6 +906,9 @@ const ROUTES = {
   "POST /api/admin/order-status": epAdminOrderStatus,
   "POST /api/admin/verify-payment": epAdminVerifyPayment,
   "POST /api/admin/reset-buyer": epAdminResetBuyer,
+  "POST /api/admin/change-pin": epAdminChangePin,
+  "POST /api/admin/forgot/start": epAdminForgotStart,
+  "POST /api/admin/forgot/verify": epAdminForgotVerify,
 };
 
 async function handler(req, res) {

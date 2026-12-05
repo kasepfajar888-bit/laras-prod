@@ -14,11 +14,12 @@ const KEYS = {
   otpCodes: "otp_codes",
   ship: "settings_ship",
   pay: "settings_pay",
+  admin: "settings_admin",
   seq: "seq",
 };
 
 async function loadAll(store) {
-  const [products, orders, buyers, ratings, sessions, otpCodes, ship, pay, seq] =
+  const [products, orders, buyers, ratings, sessions, otpCodes, ship, pay, admin, seq] =
     await Promise.all([
       store.get(KEYS.products),
       store.get(KEYS.orders),
@@ -28,6 +29,7 @@ async function loadAll(store) {
       store.get(KEYS.otpCodes),
       store.get(KEYS.ship),
       store.get(KEYS.pay),
+      store.get(KEYS.admin),
       store.get(KEYS.seq),
     ]);
   return {
@@ -39,6 +41,7 @@ async function loadAll(store) {
     otpCodes: otpCodes || [],
     shipCfg: ship,
     payCfg: pay,
+    adminCfg: admin || null,
     seq: typeof seq === "number" ? seq : 1,
     _productsWasNull: products === null,
     _shipWasNull: ship === null,
@@ -65,11 +68,20 @@ async function ensureSeeded(store) {
     await store.set(KEYS.pay, state.payCfg);
     dirty = true;
   }
+  if (!state.adminCfg) {
+    state.adminCfg = {
+      email: String(process.env.ADMIN_EMAIL || "kasepfajar888@gmail.com").toLowerCase(),
+      pinHash: null,
+    };
+    await store.set(KEYS.admin, state.adminCfg);
+    dirty = true;
+  }
   if (dirty) {
     const fresh = await loadAll(store);
     fresh.products = state.products;
     fresh.shipCfg = state.shipCfg;
     fresh.payCfg = state.payCfg;
+    fresh.adminCfg = state.adminCfg;
     return fresh;
   }
   return state;

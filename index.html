@@ -336,7 +336,7 @@ function saveCart(){save(LS.cart,cart);}
 var products=[], orders=[], buyers=[], ratings=[];
 var shipCfg={originCity:"Bandung, Jawa Barat",freeThreshold:300000,rates:JSON.parse(JSON.stringify(DEFAULT_RATES))};
 var payCfg={transfer:"",dana:"",ovo:"",gopay:"",qris:""};
-var cart=load(LS.cart,[]); var token=load(LS.token,null); var me=null; var adminPin="";
+var cart=load(LS.cart,[]); var token=load(LS.token,null); var me=null; var adminPin=""; var adminEmail="";
 /* Helper API: token sesi + PIN admin dikirim sebagai header; rahasia tidak pernah ada di client. */
 function api(path,opts){
   opts=opts||{};
@@ -939,7 +939,8 @@ function openAdmin(){
   document.getElementById("adminBox").innerHTML='<div class="panel" style="max-width:440px;margin:16px auto"><h2>Panel Admin</h2>'
   +'<p class="hint">Masukkan PIN untuk masuk ke panel pemilik.</p>'
   +pwField("adminPin","PIN Admin","Masukkan PIN")
-  +'<div id="pinErr"></div><button class="btn primary" onclick="verifyPin()">Masuk Panel Admin</button></div>';
+  +'<div id="pinErr"></div><button class="btn primary" onclick="verifyPin()">Masuk Panel Admin</button>'
+  +'<p class="hint" style="margin-top:10px"><a href="#" onclick="showAdminForgot();return false;">Lupa PIN?</a></p></div>';
   showView("admin");
   var inp=document.getElementById("adminPin"); if(inp){inp.setAttribute("inputmode","numeric");inp.setAttribute("autocomplete","one-time-code");inp.addEventListener("keydown",function(e){if(e.key==="Enter")verifyPin();});}
 }
@@ -948,9 +949,58 @@ function verifyPin(){
   if(!v){document.getElementById("pinErr").innerHTML='<div class="err">PIN salah. Coba lagi.</div>';return;}
   api("admin/state",{adminPin:v}).then(function(j){
     adminPin=v; adminAuthed=true;
-    products=j.products||products; orders=j.orders||[]; buyers=j.buyers||[]; shipCfg=j.shipCfg||shipCfg; payCfg=j.payCfg||payCfg;
+    products=j.products||products; orders=j.orders||[]; buyers=j.buyers||[]; shipCfg=j.shipCfg||shipCfg; payCfg=j.payCfg||payCfg; adminEmail=j.adminEmail||"";
     renderAdmin(); toast("Selamat datang di Panel Admin.");
   }).catch(function(e){document.getElementById("pinErr").innerHTML='<div class="err">'+esc(e.message)+'</div>';});
+}
+function showAdminForgot(){
+  document.getElementById("adminBox").innerHTML='<div class="panel" style="max-width:440px;margin:16px auto"><h2>Lupa PIN Admin</h2>'
+  +'<p class="hint">Masukkan email pemilik toko. Kode verifikasi dikirim ke email itu untuk mengatur PIN baru.</p>'
+  +'<div class="field"><label for="admForgotEmail">Email Pemilik</label><input type="email" id="admForgotEmail" placeholder="email@contoh.com"></div>'
+  +'<div id="admForgotErr"></div><div id="admForgotStep"></div>'
+  +'<button class="btn primary" onclick="adminForgotStart()">Kirim Kode Verifikasi</button>'
+  +'<p class="hint" style="margin-top:10px"><a href="#" onclick="openAdmin();return false;">Kembali ke masuk admin</a></p></div>';
+  showView("admin");
+}
+function adminForgotStart(){
+  var em=document.getElementById("admForgotEmail").value.trim();
+  var err=document.getElementById("admForgotErr");
+  if(!em){err.innerHTML='<div class="err">Isi email pemilik dulu ya.</div>';return;}
+  err.innerHTML="";
+  api("admin/forgot/start",{body:{email:em}}).then(function(){
+    document.getElementById("admForgotStep").innerHTML='<p class="hint" style="margin-top:12px">Kode sudah dikirim ke '+esc(em)+' — cek inbox/spam.</p>'
+    +'<div class="field"><label for="admForgotCode">Kode Verifikasi</label><input id="admForgotCode" inputmode="numeric" placeholder="6 digit dari email" autocomplete="one-time-code"></div>'
+    +pwField("admForgotPin","PIN Baru","Minimal 6 karakter")
+    +'<button class="btn primary" onclick="adminForgotVerify()">Atur PIN Baru</button>';
+  }).catch(function(e){err.innerHTML='<div class="err">'+esc(e.message)+'</div>';});
+}
+function adminForgotVerify(){
+  var em=document.getElementById("admForgotEmail").value.trim();
+  var code=document.getElementById("admForgotCode").value.trim();
+  var np=document.getElementById("admForgotPin").value;
+  if(np.length<6){toast("PIN baru minimal 6 karakter.");return;}
+  api("admin/forgot/verify",{body:{email:em,code:code,newPin:np}}).then(function(){
+    toast("PIN admin berhasil diatur ulang. Masuk pakai PIN baru ya.");
+    openAdmin();
+  }).catch(function(e){toast(e.message);});
+}
+function saveAdminSecurity(){
+  var em=document.getElementById("admEmail").value.trim();
+  var now=document.getElementById("admPinNow").value;
+  var n1=document.getElementById("admPinNew").value, n2=document.getElementById("admPinNew2").value;
+  var body={email:em};
+  if(n1||n2){
+    if(n1!==n2){toast("Konfirmasi PIN baru tidak sama.");return;}
+    if(n1.length<6){toast("PIN baru minimal 6 karakter.");return;}
+    if(!now){toast("Isi PIN saat ini untuk mengganti PIN.");return;}
+    body.currentPin=now; body.newPin=n1;
+  }
+  api("admin/change-pin",{adminPin:adminPin,body:body}).then(function(j){
+    adminEmail=j.adminEmail||em;
+    if(body.newPin)adminPin=body.newPin;
+    toast("Keamanan admin tersimpan.");
+    renderAdmin();
+  }).catch(function(e){toast(e.message);});
 }
 function renderAdmin(){
   var box=document.getElementById("adminBox");
@@ -986,6 +1036,12 @@ function renderAdmin(){
   +'<div class="field"><label>Transfer Bank</label><input id="pay-transfer" value="'+esc(payCfg.transfer)+'"></div>'
   +'<div class="grid2"><div class="field"><label>DANA</label><input id="pay-dana" value="'+esc(payCfg.dana)+'"></div><div class="field"><label>OVO</label><input id="pay-ovo" value="'+esc(payCfg.ovo)+'"></div><div class="field"><label>GoPay</label><input id="pay-gopay" value="'+esc(payCfg.gopay)+'"></div><div class="field"><label>QRIS</label><input id="pay-qris" value="'+esc(payCfg.qris)+'"></div></div>'
   +'<button class="btn primary" style="width:auto" onclick="savePay()">Simpan Pengaturan Pembayaran</button></details>'
+  +'<details class="sec"><summary>Keamanan Admin</summary>'
+  +'<div class="field"><label for="admEmail">Email Pemilik (untuk lupa PIN)</label><input type="email" id="admEmail" value="'+esc(adminEmail)+'"></div>'
+  +pwField("admPinNow","PIN Saat Ini","PIN yang sedang dipakai")
+  +pwField("admPinNew","PIN Baru (kosongkan jika tidak ganti)","Minimal 6 karakter")
+  +pwField("admPinNew2","Konfirmasi PIN Baru","Ulangi PIN baru")
+  +'<button class="btn primary" style="width:auto" onclick="saveAdminSecurity()">Simpan Keamanan</button></details>'
   +'<details class="sec"><summary>Akun Pembeli ('+buyers.length+')</summary>'+buyerRows+'</details>'
   
   +"</div>";
