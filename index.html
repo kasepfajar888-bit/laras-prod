@@ -20,7 +20,7 @@
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif;font-size:16px;line-height:1.5}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif;font-size:16px;line-height:1.5;overflow-x:hidden}
 button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:36px}
 button{font:inherit;cursor:pointer}
 input,select,textarea{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:9px 12px;width:100%}
@@ -93,11 +93,12 @@ nav.tabs button .cnt{background:var(--accent);color:var(--accent-ink);border-rad
 .sizebtn{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:8px 14px;font-weight:600;min-width:48px}
 .sizebtn.active{background:var(--accent);color:var(--accent-ink);border-color:transparent}
 .sizebtn:disabled{opacity:.45;text-decoration:line-through}
-.qtyrow{display:flex;align-items:center;gap:12px}
+.qtyrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .qtyrow button{width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:var(--surface);font-size:20px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{border-bottom:1px solid var(--border);padding:8px 6px;text-align:left;vertical-align:top}
-.cartitem{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
+.cartitem{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.cartitem>div{min-width:0}
 .cartitem img{width:64px;height:76px;object-fit:cover;border-radius:10px}
 .totalrow{display:flex;justify-content:space-between;padding:6px 0;font-size:15px}
 .totalrow.grand{font-size:19px;font-weight:800;border-top:2px solid var(--border);margin-top:8px;padding-top:12px}
@@ -499,7 +500,7 @@ function renderCart(){
   var box=document.getElementById("cartBox"); var rows=cartDetailed();
   if(!rows.length){box.innerHTML='<p class="hint">Keranjang kosong. Yuk lihat-lihat dulu di Toko.</p><button class="btn primary" style="width:auto" onclick="showView(\'store\')">Ke Toko</button>';return;}
   box.innerHTML=rows.map(function(x,idx){
-    return '<div class="cartitem"><img src="'+esc(imgUrl(x.product.colorPhotos[x.item.color]||x.product.imageKey))+'" alt=""><div style="flex:1"><strong>'+esc(x.product.name)+'</strong><div class="hint">'+esc(x.item.color)+" · "+esc(x.item.size)+" · "+rp(x.product.price)+'</div><div class="qtyrow" style="margin-top:6px"><button onclick="cartQty('+idx+',-1)">−</button><strong>'+x.item.qty+'</strong><button onclick="cartQty('+idx+',1)">+</button><button class="btn ghost small" onclick="cartRemove('+idx+')">Hapus</button></div></div><strong>'+rp(x.product.price*x.item.qty)+"</strong></div>";
+    return '<div class="cartitem"><img src="'+esc(imgUrl(x.product.colorPhotos[x.item.color]||x.product.imageKey))+'" alt=""><div style="flex:1;min-width:0"><strong>'+esc(x.product.name)+'</strong><div class="hint">'+esc(x.item.color)+" · "+esc(x.item.size)+" · "+rp(x.product.price)+'</div><div class="qtyrow" style="margin-top:6px"><button onclick="cartQty('+idx+',-1)">−</button><strong>'+x.item.qty+'</strong><button onclick="cartQty('+idx+',1)">+</button><button class="btn ghost small" onclick="cartRemove('+idx+')">Hapus</button></div></div><strong style="margin-left:auto;white-space:nowrap">'+rp(x.product.price*x.item.qty)+"</strong></div>";
   }).join("")
   +'<div class="totalrow"><span>Subtotal</span><strong>'+rp(cartSubtotal())+'</strong></div><p class="hint">Ongkir dihitung di checkout dari total berat ('+cartWeight()+' gram) + provinsi tujuan.</p>'
   +'<button class="btn primary" onclick="startCheckout()">Checkout</button>';
