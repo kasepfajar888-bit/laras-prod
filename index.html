@@ -815,20 +815,34 @@ function renderMyOrdersInner(){
 /* ============ AKUN PEMBELI + OTP ============ */
 /* Kotak tampilan kode demo DIHAPUS di versi produksi — kode OTP hanya dikirim via email, tidak pernah tampil di client. */
 /* makeOtp dihapus — OTP dibuat & diverifikasi server. */
+function accTab(mode){
+  var m=document.getElementById("accTabMasuk"), d=document.getElementById("accTabDaftar");
+  var bm=document.getElementById("accBtnMasuk"), bd=document.getElementById("accBtnDaftar");
+  if(!m||!d||!bm||!bd)return;
+  m.style.display=(mode==="daftar")?"none":"";
+  d.style.display=(mode==="daftar")?"":"none";
+  bm.className="btn small "+((mode==="daftar")?"ghost":"primary");
+  bd.className="btn small "+((mode==="daftar")?"primary":"ghost");
+  var e=document.getElementById("accErr"); if(e)e.innerHTML="";
+}
 function renderAccount(){
   var box=document.getElementById("accountBox"); var b=currentBuyer();
   if(b){renderProfile(box,b);return;}
-  box.innerHTML='<div class="panel"><h2>Masuk</h2><div id="accErr"></div>'
+  box.innerHTML='<div class="panel"><div id="accErr"></div>'
+  +'<div style="display:flex;gap:8px;margin-bottom:18px"><button type="button" id="accBtnMasuk" class="btn small primary" style="flex:1" onclick="accTab(\'masuk\')">Masuk</button><button type="button" id="accBtnDaftar" class="btn small ghost" style="flex:1" onclick="accTab(\'daftar\')">Daftar</button></div>'
+  +'<div id="accTabMasuk"><h2>Masuk</h2>'
   +'<div class="field"><label>Email</label><input id="liEmail" type="email" placeholder="email@contoh.com"></div>'
   +pwField("liPass","Password","Password kamu")
   +'<button class="btn primary" onclick="doLogin()">Masuk</button>'
   +'<p style="margin-top:12px"><button class="btn ghost small" onclick="renderForgot()">Lupa Password?</button></p>'
-  +'<hr style="border:none;border-top:1px solid var(--border);margin:20px 0"><h2>Daftar Akun Baru</h2>'
+  +'<p class="hint" style="margin-top:14px">Belum punya akun? <a href="#" onclick="accTab(\'daftar\');return false;">Daftar</a></p></div>'
+  +'<div id="accTabDaftar" style="display:none"><h2>Daftar Akun Baru</h2>'
   +'<div class="grid2"><div class="field"><label>Nama Lengkap</label><input id="rgName" placeholder="Nama kamu"></div><div class="field"><label>Nomor HP / WhatsApp</label><input id="rgPhone" inputmode="tel" placeholder="08xxxxxxxxxx"></div></div>'
   +'<div class="field"><label>Email</label><input id="rgEmail" type="email" placeholder="email@contoh.com"></div>'
   +pwField("rgPass","Password","Minimal 6 karakter")
   +'<button class="btn" onclick="startRegister()">Daftar &amp; Kirim Kode Verifikasi</button>'
-  +'<div id="otpZone"></div></div>';
+  +'<div id="otpZone"></div>'
+  +'<p class="hint" style="margin-top:14px">Sudah punya akun? <a href="#" onclick="accTab(\'masuk\');return false;">Masuk</a></p></div></div>';
 }
 function accErr(msg){document.getElementById("accErr").innerHTML='<div class="err">'+esc(msg)+"</div>";}
 function startRegister(){
